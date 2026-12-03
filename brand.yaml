@@ -1,0 +1,34 @@
+# Brand profile used by the AI visibility audit (phase 3).
+# Demo values for MiR. The competitor list is an assumption for the demo:
+# edit it freely. The audit also suggests competitors you did not list.
+
+brand:
+  name: MiR
+  full_name: Mobile Industrial Robots
+  domains: [mobile-industrial-robots.com]
+  related_domains: [teradyne.com, teradynerobotics.com, universal-robots.com]   # same group, not competitors
+  products: [MiR250, MiR600, MiR1350, MiR1200 Pallet Jack, MiR Fleet, MiR1000, MiR500]
+
+market:
+  gl: us        # Google country
+  hl: en        # Google language
+
+competitors:
+  - {name: KUKA, domains: [kuka.com], products: [KMP]}
+  - {name: Vecna Robotics, domains: [vecnarobotics.com]}
+  - {name: OTTO Motors, domains: [ottomotors.com, rockwellautomation.com], products: [OTTO]}
+  - {name: Locus Robotics, domains: [locusrobotics.com]}
+  - {name: Omron, domains: [omron.com, automation.omron.com, industrial.omron.us], products: [LD-250, HD-1500]}
+  - {name: Zebra / Fetch, domains: [zebra.com, fetchrobotics.com]}
+  - {name: Seegrid, domains: [seegrid.com]}
+  - {name: Geek+, domains: [geekplus.com]}
+  - {name: ABB, domains: [abb.com]}
+  - {name: BALYO, domains: [balyo.com]}
+  - {name: Agilox, domains: [agilox.net]}
+  - {name: Clearpath Robotics, domains: [clearpathrobotics.com]}
+
+# Brand ambiguity check: the bare name and variants with qualifier words.
+# Leave qualifiers empty to let the tool propose them from the articles.
+ambiguity:
+  names: [MiR]
+  qualifiers: [robot, AMR, mobile robot, autonomous mobile robot, robotics, Odense]

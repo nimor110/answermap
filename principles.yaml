@@ -1,0 +1,300 @@
+# AnswerMap principles file
+#
+# The scoring guide. Code checks and the LLM both read this file, so criteria
+# can be changed without touching code.
+#
+# Fields
+#   method          code | llm | code+llm
+#                   code      : scored deterministically
+#                   code+llm  : code gives a provisional score, the LLM refines it (phase 2)
+#                   llm       : scored by the LLM only (phase 2)
+#   needs           data the criterion depends on (gsc, serp); skipped when missing
+#   scale           what 0, 1 and 2 mean
+#   weights         multiplier by article role; "default" applies when role is unknown
+#   evidence_level  established_practice | external_study | hypothesis
+#   source          where the criterion comes from
+#   fix             suggested fix shown when the score is low
+#   params          thresholds and word lists used by the code check
+
+version: 1
+scale_max: 2
+
+criteria:
+
+  - id: title_clarity
+    name: Specific, descriptive title
+    description: >
+      The title tells the reader exactly what the article answers or offers, and differs
+      clearly from the other titles of the blog. Generic labels such as "Manufacturing
+      Automation" say neither what the reader gets nor why this page and not another.
+    method: llm
+    scale:
+      0: Generic label that could be any page on the topic
+      1: Clear topic but no specific promise, question or angle
+      2: Specific question, promise or angle that a searcher would recognise as their need
+    weights: { default: 1.0 }
+    evidence_level: established_practice
+    source: Search result and headline practice; specific titles match queries and reduce overlap between pages
+    fix: Rewrite the title as the question or outcome the reader is looking for (for example "What is manufacturing automation and where do AMRs fit?").
+
+  - id: key_takeaways
+    name: Key takeaways at the top
+    description: >
+      A short, scannable summary (key takeaways, TL;DR, at a glance) appears
+      near the top, so readers and AI systems get the answer immediately.
+    method: code+llm
+    scale:
+      0: No summary near the top
+      1: Summary near the top but not scannable (no list), or labelled summary found late in the article
+      2: Labelled, scannable summary (list) within the first part of the article
+    weights: { default: 1.0, pillar: 1.0, cluster: 1.0 }
+    evidence_level: established_practice
+    source: Common editorial practice for answer-first content
+    fix: Add a "Key takeaways" box with 3 to 5 bullet points right after the introduction.
+    params:
+      patterns: ["key takeaways?", "takeaways", "tl;?dr", "at a glance", "in short", "in brief",
+                 "summary", "highlights", "what you will learn", "what you'll learn", "quick answer"]
+      top_share: 0.25   # "near the top" = within the first 25% of blocks
+
+  - id: question_headings
+    name: H2 headings phrased as user questions
+    description: >
+      H2 headings mirror the questions people actually search for, which helps
+      matching with queries and extraction into AI answers.
+    method: code
+    scale:
+      0: Less than 20% of H2s are questions
+      1: 20% to 49% of H2s are questions
+      2: At least 50% of H2s are questions
+    weights: { default: 1.0 }
+    evidence_level: established_practice
+    source: Query-matching practice in SEO; checked against real queries once Search Console is connected
+    fix: Rewrite the main H2s as the questions buyers ask (for example "How much does an AMR cost?").
+    params:
+      question_words: [what, why, how, which, when, where, who, can, does, do, is, are,
+                       should, will, could, would]
+      thresholds: { two: 0.5, one: 0.2 }
+
+  - id: faq_section
+    name: FAQ section with short, direct answers
+    description: >
+      An FAQ section whose answers are short and answer the question in the
+      first sentence, ready for FAQ structured data.
+    method: code+llm
+    scale:
+      0: No FAQ section
+      1: FAQ present but fewer than 3 questions or answers too long
+      2: At least 3 questions with short answers
+    weights: { default: 1.0, pillar: 1.0, cluster: 1.0 }
+    evidence_level: established_practice
+    source: Google FAQ structured data guidelines; Q&A format is easy to extract
+    fix: Add an FAQ with 3 to 6 real questions and answers of 1 to 3 sentences.
+    params:
+      heading_patterns: ["faq", "frequently asked", "common questions", "questions and answers", "q&a"]
+      min_questions: 3
+      max_answer_words: 80
+
+  - id: structured_data
+    name: Structured data (schema.org)
+    description: >
+      Article schema is present, and FAQPage schema when the page has an FAQ.
+    method: code
+    applies_to: [web]
+    scale:
+      0: No article-type schema
+      1: Article schema present, but an FAQ on the page has no FAQPage schema
+      2: Article schema present, plus FAQPage when an FAQ exists
+    weights: { default: 0.5 }
+    evidence_level: established_practice
+    source: schema.org and Google Search structured data documentation
+    fix: Add Article (or BlogPosting) JSON-LD, and FAQPage for the FAQ section.
+    params:
+      article_types: [Article, BlogPosting, NewsArticle, TechArticle]
+
+  - id: sourced_statistics
+    name: Statistics with verifiable sources, no placeholders
+    description: >
+      Figures are backed by a linked or named source. No placeholders such as
+      "[STATS NEEDED]" are left in the text.
+    method: code+llm
+    scale:
+      0: Placeholders left in the text, or statistics with no source at all
+      1: Statistics present but most are not linked to a source
+      2: Statistics present and most are linked to or attribute a source
+    # an article with no statistics is "not applicable": it is neither rewarded nor penalised
+    weights: { default: 1.0 }
+    evidence_level: external_study
+    source: 'Aggarwal et al. (2024), "GEO: Generative Engine Optimization"; statistics and citations improved visibility in generative answers'
+    fix: Back key figures with a linked source (study, report, standard) and remove placeholders.
+    params:
+      placeholder_patterns: ['\[(?:stats?|statistics?|source|citation|todo|tbd|tk|link|data)[^\]]*\]',
+                             '\bTODO\b', '\bTBD\b', '\bX{2,}%', '\blorem ipsum\b']
+      attribution_patterns: ["according to", "source:", "sources:", "study", "survey", "report",
+                             "research by", "data from", "published by"]
+      sourced_share: 0.5
+
+  - id: neutrality
+    name: Informative, not promotional
+    description: >
+      The article informs rather than sells. Not naming competitors is not a fault.
+      Mentions of the company's own products, frameworks or articles are fine when they
+      support the explanation; they count against neutrality when they replace it, or when
+      the company's own content is the only evidence offered. When the article compares
+      options, the comparison is balanced and factual. Tested as a hypothesis: AI answers
+      are expected to prefer sources that read as neutral.
+    method: llm
+    scale:
+      0: Reads as a sales pitch, or comparisons always favour the company
+      1: Informative, but product promotion runs through the explanation, or the company's own articles are the main evidence
+      2: Informative and balanced; any promotion is brief or kept in a separate section
+    weights: { default: 1.0, decision: 0.5 }
+    evidence_level: hypothesis
+    source: Author's MSc thesis (commercial sources cited mostly through editorial content); to be tested per brand
+    fix: Present alternatives fairly, move product promotion to a clearly separate section.
+
+  - id: comparison_tables
+    name: Comparison tables
+    description: >
+      Comparative content uses tables, which are easy to scan and extract.
+    method: code
+    scale:
+      0: No table and no comparison structure
+      1: A comparison section (for example "X vs Y") written as prose or lists, without a table
+      2: At least one table
+    weights: { default: 0.5 }
+    evidence_level: established_practice
+    source: Common practice for comparison content
+    fix: Turn the main comparison into a table (criteria as rows, options as columns).
+
+  - id: definitions_examples
+    name: Clear definitions and named real examples
+    description: >
+      Key terms are defined in one clear sentence, and claims are supported by
+      named, real examples or cases.
+    method: llm
+    scale:
+      0: No definitions and no concrete examples
+      1: Either definitions or examples, not both
+      2: Clear definitions and named examples
+    weights: { default: 1.0 }
+    evidence_level: established_practice
+    source: Common editorial practice; supports extraction of self-contained answers
+    fix: Define the main term in the first paragraph and add a named customer case or example.
+
+  - id: answer_first
+    name: Answer first, then detail
+    description: >
+      Each main section opens with a direct answer before the detail.
+    method: llm
+    scale:
+      0: Answers are buried
+      1: Some sections answer first
+      2: Most sections answer first
+    weights: { default: 1.0 }
+    evidence_level: established_practice
+    source: Inverted pyramid writing; matches how AI answers summarise
+    fix: Start each section with a one or two sentence answer, then explain.
+
+  - id: internal_links
+    name: Internal links to related articles
+    description: >
+      The article links to related articles in the same set (pillar and
+      cluster pages). Phase 2 also checks that pillar and cluster link to each other.
+    method: code
+    scale:
+      0: No links to other articles in the set
+      1: 1 or 2 links to other articles in the set
+      2: 3 or more links to other articles in the set
+    weights: { default: 1.0, pillar: 1.5 }
+    evidence_level: established_practice
+    source: Topic cluster model
+    fix: Link to the pillar page and to 2 or 3 closely related cluster articles.
+    params:
+      two: 3
+      one: 1
+
+  - id: external_sources
+    name: Links to external sources
+    description: >
+      The article links to sources outside the company (studies, standards, public bodies,
+      media), so readers and AI systems can verify its claims. Links to social networks
+      and to competitors are not counted.
+    method: code
+    scale:
+      0: No link to an external source
+      1: 1 or 2 external sources
+      2: 3 or more external sources
+    weights: { default: 0.5 }
+    evidence_level: external_study
+    source: 'Aggarwal et al. (2024), "GEO: Generative Engine Optimization": citing sources improved visibility in generative answers; also general credibility practice'
+    fix: Link the claims to their original source (study, standard, public body, trade media). Sources that Google's AI answers already cite on the topic are good candidates.
+    params:
+      two: 3
+      one: 1
+      ignore_domains: [facebook.com, linkedin.com, twitter.com, x.com, instagram.com, youtube.com, youtu.be,
+                       pinterest.com, tiktok.com, wa.me, t.co, bit.ly, google.com, goo.gl]
+
+  - id: scannable_structure
+    name: Scannable structure
+    description: >
+      Short paragraphs and lists make the article easy to scan.
+    method: code
+    scale:
+      0: Long paragraphs and no lists
+      1: Either short paragraphs or lists
+      2: Short paragraphs and at least one list or table
+    weights: { default: 0.5 }
+    evidence_level: established_practice
+    source: Web readability practice
+    fix: Split long paragraphs and turn enumerations into bullet lists.
+    params:
+      max_avg_paragraph_words: 70
+
+  - id: query_match
+    name: Match with Search Console queries
+    description: >
+      The article covers the queries it already receives impressions for.
+    method: code
+    needs: [gsc]
+    scale:
+      0: Main queries not covered in headings or text
+      1: Partly covered
+      2: Main queries covered
+    weights: { default: 1.0 }
+    evidence_level: established_practice
+    source: Search Console performance data
+    fix: Add sections that answer the top queries this page already appears for.
+
+  - id: ai_overview_coverage
+    name: Coverage of AI Overview subtopics
+    description: >
+      The article covers the subtopics that Google's AI Overview includes for
+      the article's target queries.
+    method: llm
+    needs: [serp]
+    scale:
+      0: Covers few of the AI Overview subtopics
+      1: Covers about half
+      2: Covers most
+    weights: { default: 1.0 }
+    evidence_level: hypothesis
+    source: AI Overview audit (phase 3)
+    fix: Add the missing subtopics that the AI Overview covers for this query.
+
+# Content map settings (phase 2a). Similarity is cosine similarity between
+# article embeddings (0 to 1). Thresholds depend on the embedding model.
+map:
+  embedding_model: minishlab/potion-base-32M
+  cluster_threshold: 0.78        # average similarity needed to merge two groups
+  attach_threshold: 0.72         # isolated articles join the closest cluster above this
+  link_threshold: 0.82           # suggest a link between two articles of the same cluster
+  cannibalization_threshold: 0.88  # pairs this similar may compete for the same queries
+  max_link_suggestions_per_article: 3
+  pillar_min_words: 1200         # a cluster whose best candidate is shorter has no real pillar
+
+# Not scored, reported as data only (experimental)
+observations:
+  - id: register_markers
+    name: Register markers (risk, reassurance, hedging, directive, brand mentions)
+    evidence_level: hypothesis
+    source: Author's MSc thesis, framing analysis of AI Overview texts
