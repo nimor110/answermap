@@ -232,7 +232,10 @@ criteria:
       two: 3
       one: 1
       ignore_domains: [facebook.com, linkedin.com, twitter.com, x.com, instagram.com, youtube.com, youtu.be,
-                       pinterest.com, tiktok.com, wa.me, t.co, bit.ly, google.com, goo.gl]
+                       pinterest.com, tiktok.com, wa.me, t.co, bit.ly, goo.gl, forms.gle,
+                       maps.google.com, docs.google.com, drive.google.com, "=google.com"]
+      # "=" means this exact domain only: google.com search or share links are ignored,
+      # documentation such as support.google.com or developers.google.com counts as a source
 
   - id: scannable_structure
     name: Scannable structure

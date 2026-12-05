@@ -35,3 +35,13 @@ def test_external_sources_counts_only_real_sources():
     assert details["external_domains"] == ["ifr.org", "iso.org"]
     assert details["competitor_links"] == ["Rival"]
     assert score == 1 and "not counted" in ev[1]
+
+
+def test_google_documentation_counts_but_google_search_does_not():
+    c = load_principles(ROOT / "principles.yaml").get("external_sources")
+    links = [Link("https://www.google.com/search?q=x", "search"),
+             Link("https://maps.google.com/?q=odense", "map"),
+             Link("https://support.google.com/google-ads/answer/1", "Google Ads help"),
+             Link("https://developers.google.com/search/docs", "Search Central")]
+    _, _, details = check_external_sources(article(links), c, Context())
+    assert details["external_domains"] == ["developers.google.com", "support.google.com"]

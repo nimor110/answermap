@@ -8,7 +8,7 @@ maps how the articles connect, and checks which sources Google's AI answers actu
 blog's topics: the brand, its competitors, or someone else. It suggests; the editor decides.
 
 **[Open the demo](https://nimor110.github.io/answermap/)** (an audit of the Mobile Industrial
-Robots blog, 63 articles) · **[Read the case study](CASE_STUDY.md)**
+Robots blog, 64 articles) · **[Read the case study](CASE_STUDY.md)**
 
 The demo is read-only and needs no account. AnswerMap is an independent project, not affiliated with
 the companies analysed.

@@ -23,7 +23,9 @@ from bs4 import BeautifulSoup
 from ..models import Article
 from ..parse import parse_html
 
-USER_AGENT = "Mozilla/5.0 (compatible; AnswerMap/0.1; content audit research tool)"
+BOT_NAME = "AnswerMap"
+# who we are and where to read about it, as well-behaved crawlers do
+USER_AGENT = "Mozilla/5.0 (compatible; AnswerMap/0.2; +https://github.com/nimor110/answermap)"
 
 
 @dataclass
@@ -33,7 +35,8 @@ class WebCrawler:
     sitemap: str | None = None                  # override sitemap URL
     lang: str | None = "en"                     # sitemap language hint (hreflang files)
     limit: int | None = None
-    delay: float = 1.0
+    delay: float = 2.0                          # seconds between requests (robots.txt Crawl-delay wins if longer)
+    max_slowdowns: int = 3                      # stop after the site asks this many times to slow down
     cache_dir: Path = Path("data/cache")
     exclude: list[str] = field(default_factory=list)  # regexes on URL
     refresh: bool = False
@@ -47,6 +50,9 @@ class WebCrawler:
         self._robots = robotparser.RobotFileParser()
         self._robots_lines: list[str] = []
         self._last_request = 0.0
+        self._last_status = 200
+        self._slowdowns = 0
+        self.stopped: str | None = None
         self.log: list[str] = []
 
     # ---- helpers -----------------------------------------------------
@@ -54,30 +60,57 @@ class WebCrawler:
         return {"connector": "web", "site": self.site, "include": self.include,
                 "sitemap": self.sitemap, "lang": self.lang, "limit": self.limit, "since": self.since}
 
-    def _get(self, url: str) -> requests.Response | None:
-        wait = self.delay - (time.time() - self._last_request)
-        if wait > 0:
-            time.sleep(wait)
-        try:
-            r = self.session.get(url, timeout=30)
-        except requests.RequestException as e:
-            self.log.append(f"error {url}: {e}")
-            return None
-        finally:
-            self._last_request = time.time()
-        if r.status_code != 200:
-            self.log.append(f"HTTP {r.status_code} {url}")
-            return None
-        return r
+    def _get(self, url: str, quiet: tuple[int, ...] = ()) -> requests.Response | None:
+        for attempt in range(2):
+            wait = self.delay - (time.time() - self._last_request)
+            if wait > 0:
+                time.sleep(wait)
+            try:
+                r = self.session.get(url, timeout=30)
+            except requests.RequestException as e:
+                self.log.append(f"error {url}: {e}")
+                return None
+            finally:
+                self._last_request = time.time()
+            if r.status_code in (429, 503):
+                # the site asks us to slow down: wait as long as it says (up to 2 minutes),
+                # slow down for the rest of the crawl, and stop if it keeps asking
+                self._slowdowns += 1
+                self.delay = min(self.delay * 2, 30)
+                retry = r.headers.get("Retry-After", "")
+                pause = min(int(retry), 120) if retry.isdigit() else 30
+                self.log.append(f"HTTP {r.status_code} {url}: pausing {pause}s, delay now {self.delay:.0f}s")
+                if self._slowdowns >= self.max_slowdowns:
+                    self.stopped = f"stopped: the site asked to slow down {self._slowdowns} times"
+                    self.log.append(self.stopped)
+                    return None
+                time.sleep(pause)
+                continue
+            if r.status_code != 200:
+                self._last_status = r.status_code
+                if r.status_code not in quiet:
+                    self.log.append(f"HTTP {r.status_code} {url}")
+                return None
+            return r
+        return None
 
     def _load_robots(self) -> None:
-        r = self._get(self.site + "/robots.txt")
-        text = r.text if r is not None else ""
-        self._robots_lines = text.splitlines()
+        self._last_status = 200
+        r = self._get(self.site + "/robots.txt", quiet=(404, 410))
+        if r is None and self._last_status in (401, 403):
+            self._robots_lines = ["User-agent: *", "Disallow: /"]   # access refused: crawl nothing
+            self.log.append("robots.txt refused (HTTP %d): nothing will be crawled" % self._last_status)
+        else:
+            self._robots_lines = (r.text if r is not None else "").splitlines()
         self._robots.parse(self._robots_lines)
+        asked = self._robots.crawl_delay(BOT_NAME) or self._robots.crawl_delay("*")
+        if asked and float(asked) > self.delay:
+            self.delay = min(float(asked), 60.0)
+            self.log.append(f"robots.txt asks for {asked}s between requests: using {self.delay:.0f}s")
 
     def allowed(self, url: str) -> bool:
-        return self._robots.can_fetch(USER_AGENT, url)
+        # the short name is what robots.txt rules refer to ("User-agent: AnswerMap")
+        return self._robots.can_fetch(BOT_NAME, url)
 
     # ---- discovery ---------------------------------------------------
     def _sitemap_roots(self) -> list[str]:
@@ -185,7 +218,7 @@ class WebCrawler:
     def articles(self) -> Iterator[Article]:
         n = older = 0
         for url, lastmod in (self.candidates() if self.since else self.discover()):
-            if self.limit and n >= self.limit:
+            if (self.limit and n >= self.limit) or self.stopped:
                 break
             html = self._cached(url)
             if html is None:

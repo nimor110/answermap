@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -26,13 +27,19 @@ def _common(p: argparse.ArgumentParser):
     p.add_argument("--principles", default="principles.yaml", help="Principles file")
 
 
+def _find_topic(data: dict, wanted: str) -> dict | None:
+    return next((c for c in data["clusters"] if str(c["id"]) == wanted or
+                 wanted.lower() in (c.get("name") or c["label"]).lower()), None)
+
+
 def _crawl_args(p: argparse.ArgumentParser):
     p.add_argument("--site", required=True, help="Site root, e.g. https://example.com")
     p.add_argument("--include", default="/blog/", help="Path prefix of the articles")
     p.add_argument("--sitemap", help="Sitemap URL (default: from robots.txt)")
     p.add_argument("--lang", default="en", help="Keep only articles in this language")
     p.add_argument("--limit", type=int, help="Max number of URLs")
-    p.add_argument("--delay", type=float, default=1.0, help="Seconds between requests")
+    p.add_argument("--delay", type=float, default=2.0,
+                   help="Seconds between requests (a longer Crawl-delay in robots.txt wins)")
     p.add_argument("--exclude", action="append", default=[], help="Regex of URLs to skip")
     p.add_argument("--keep-news", action="store_true", help="Keep posts that look like news/events")
     p.add_argument("--refresh", action="store_true", help="Ignore the HTML cache")
@@ -95,7 +102,17 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--topic", required=True, help="Topic id or part of its name")
     p.add_argument("--budget", type=int, default=40, help="Max searches to spend")
     p.add_argument("--brand", default="brand.yaml")
+    p.add_argument("--queries", help="Reviewed query sheet (from plan-queries): only rows marked in 'use' are searched")
+    p.add_argument("--refresh", action="store_true", help="Search again even if cached, for today's AI Overviews")
     p.add_argument("--yes", action="store_true")
+
+    p = sub.add_parser("plan-queries", help="Write the searches to review before an AI Overview audit"); _common(p)
+    p.add_argument("--run", type=int)
+    p.add_argument("--topic", required=True, help="Topic id or part of its name")
+    p.add_argument("--seeds", type=int, default=0,
+                   help="Search this many proposals now to collect Google's own suggestions (costs searches)")
+    p.add_argument("--brand", default="brand.yaml")
+    p.add_argument("--out", help="CSV to write (default: queries/<topic>.csv)")
 
     p = sub.add_parser("brand-check", help="Visibility competitors for the brand name (uses a SERP API)"); _common(p)
     p.add_argument("--run", type=int)
@@ -185,21 +202,48 @@ def main(argv: list[str] | None = None) -> int:
         for c in data["clusters"]:
             if c["size"] > 1:
                 print(f"{c['id']:>3}  {c['size']:>2} articles  {c.get('name') or c['label']}")
+    elif args.cmd == "plan-queries":
+        from .aiaudit import load_brand, query_candidates, write_query_sheet
+        from .llm import get_provider
+        from .serp import SerpApi
+        brand = load_brand(args.brand)
+        data = store.get_map(run_id) or {"clusters": []}
+        topic = _find_topic(data, args.topic)
+        if topic is None:
+            print("Topic not found. Use `answermap topics` to list them.")
+            return 1
+        serp = SerpApi(db_path=args.db, gl=brand.gl, hl=brand.hl, budget=args.seeds)
+        rows = query_candidates(store=store, run_id=run_id, topic=topic, provider=get_provider("gemini", args.db),
+                                serp=serp, seeds=args.seeds)
+        name = re.sub(r"[^a-z0-9]+", "-", (topic.get("name") or topic["label"]).lower()).strip("-")
+        out = Path(args.out or f"queries/{name}.csv")
+        write_query_sheet(rows, out)
+        marked = sum(1 for r in rows if r["use"])
+        print(f"{len(rows)} searches written to {out}: {marked} AI proposals marked 'x', "
+              f"{len(rows) - marked} suggestions from Google to consider. Searches used: {serp.used}.\n"
+              f"Open it in Excel, keep an 'x' in the 'use' column only for searches people really type, then run\n"
+              f"  answermap ai-audit --topic {topic['id']} --queries {out} --budget N")
     elif args.cmd in ("ai-audit", "brand-check"):
-        from .aiaudit import audit_topic, brand_check, load_brand
+        from .aiaudit import audit_topic, brand_check, load_brand, read_query_sheet
         from .llm import get_provider
         from .serp import SerpApi
         brand = load_brand(args.brand)
         serp = SerpApi(db_path=args.db, gl=brand.gl, hl=brand.hl, budget=args.budget)
         left = serp.searches_left()
+        reviewed = None
         if args.cmd == "ai-audit":
             data = store.get_map(run_id) or {"clusters": []}
-            topic = next((c for c in data["clusters"] if str(c["id"]) == args.topic or
-                          args.topic.lower() in (c.get("name") or c["label"]).lower()), None)
+            topic = _find_topic(data, args.topic)
             if topic is None:
                 print("Topic not found. Use `answermap topics` to list them.")
                 return 1
-            plan = f"Topic '{topic.get('name') or topic['label']}': {topic['size']} articles, about {topic['size'] * 3} queries"
+            if args.queries:
+                reviewed = read_query_sheet(args.queries)
+                plan = f"Topic '{topic.get('name') or topic['label']}': {len(reviewed)} reviewed queries from {args.queries}"
+            else:
+                plan = f"Topic '{topic.get('name') or topic['label']}': {topic['size']} articles, about {topic['size'] * 3} queries"
+            if args.refresh:
+                plan += ", searched again even if cached"
         else:
             plan = f"Brand check for {brand.ambiguity_names}: {1 + len(brand.qualifiers)} queries per name"
         print(f"{plan}. Budget {args.budget} searches (an AI Overview usually costs 2). "
@@ -209,7 +253,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         provider = get_provider("gemini", args.db)
         if args.cmd == "ai-audit":
-            audit = audit_topic(store=store, run_id=run_id, topic=topic, provider=provider, serp=serp, brand=brand)
+            audit = audit_topic(store=store, run_id=run_id, topic=topic, provider=provider, serp=serp, brand=brand,
+                                queries=reviewed, refresh=args.refresh)
             check(store, run_id, principles)
             s = audit["summary"]
             print(f"Done: {s['queries']} queries, {s['with_ai_overview']} with AI Overview, brand cited in "

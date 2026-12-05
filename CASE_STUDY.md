@@ -29,21 +29,25 @@ the passage behind every score.
 ## What it found on the MiR blog
 
 [Mobile Industrial Robots](https://mobile-industrial-robots.com) sells autonomous mobile robots. I
-analysed 63 English articles and ran 12 Google searches on one topic, AMR versus AGV.
-[Open the demo](https://nimor110.github.io/answermap/) to see the full result.
+analysed 64 English articles and ran 14 Google searches on one topic, AMR versus AGV, on 26 November
+and again on 5 December 2026. [Open the demo](https://nimor110.github.io/answermap/) to see the full result.
 
-- **Ranking is not the same as being cited.** MiR is in the top 10 for 5 of the 12 searches, yet
-  only 4 of the 12 AI Overviews cite it. Vecna Robotics is cited 6 times. Other vendors and
-  YouTube videos make up most of the citations.
-- **The answers cover points the articles skip**, such as precision and cleanroom requirements and
-  hardware options with prices. These are concrete gaps an editor can close.
-- **60 of 63 articles cite no outside source.** Research on generative search (Aggarwal et al.,
-  2024) found that citing sources raises visibility in AI answers, and the sources Google already
-  cites on the topic are an obvious place to start.
+- **Being cited goes with ranking.** Google showed an AI Overview for all 14 searches. MiR is cited in
+  5, and each time it also ranks in the top 10. In the 7 searches where it is not in the top 10, it is
+  never cited; KUKA is cited in 3 of them. The opening is in the searches
+  the blog does not reach yet, not in how the ranking articles are written.
+- **The result held over time.** The 12 searches run on both dates gave the same answer on whether
+  MiR is cited, 12 out of 12.
+- **61 of 64 articles cite no outside source.** I checked a sample directly in the page code to rule
+  out a counting error. Research on generative search (Aggarwal et al., 2024) found that citing
+  sources raises visibility in AI answers.
 - **Three pairs of articles publish the same passages**, which makes them compete with each other.
 - **The brand name alone is ambiguous.** Searching "MiR" returns the space station, not the company.
   "MiR AMR" returns the company every time, so titles and opening lines should use the longer form.
-- **6 of 12 topics have no pillar page** to link the articles together.
+
+A first version of this summary said MiR "ranks but is not cited". Looking search by search showed
+that was misleading: every AI answer that cites MiR is for a search where MiR also ranks. I corrected the tool's wording so it
+reports the pattern in the data rather than a contrast that is not there.
 
 ## Does it score like a person?
 
@@ -71,7 +75,7 @@ text. The parser now recognises author boxes.
 - AI Overviews change with time and wording. The tool records two phrasings of each search to
   show how stable an answer is, but one run is a snapshot.
 - Only Google's AI Overviews are audited so far, not ChatGPT or Perplexity.
-- The audit used free tiers throughout: 12 searches on one topic, not the whole blog.
+- The audit used free tiers throughout: 14 searches on one topic, not the whole blog.
 
 ## How it was made
 

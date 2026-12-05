@@ -168,9 +168,12 @@ def label_domains(provider: Provider, items: list[dict], brand: BrandProfile, st
 
 QUERY_SYSTEM = """You propose Google searches for B2B blog articles. For each article give the 2 searches
 a buyer or engineer would most likely type when this article should be one of the best answers.
-Rules: 2 to 6 words, lower case, no brand or product names, realistic search phrasing.
-Also give one alternative phrasing of the first search with the same meaning but different words.
-Write in English. Do not use em dashes."""
+Rules: 2 to 6 words, lower case, no brand or product names. Use the short, common phrasing most
+people actually type (for example "agv vs amr", "what is a cobot"), not a paraphrase or a summary of
+the article. Avoid formal or rare words that nobody puts in a search box.
+Also give one alternative phrasing of the first search that people also commonly type, with the same
+meaning. Write in English. Do not use em dashes."""
+QUERY_TAG = "queries-v2"
 
 
 def generate_queries(provider: Provider, articles: list, judgments: dict[str, dict]) -> list[dict]:
@@ -182,7 +185,7 @@ def generate_queries(provider: Provider, articles: list, judgments: dict[str, di
     schema = {"type": "object", "properties": {"articles": {"type": "array", "items": {"type": "object", "properties": {
         "id": {"type": "string"}, "queries": {"type": "array", "items": {"type": "string"}},
         "alternative": {"type": "string"}}, "required": ["id", "queries", "alternative"]}}}, "required": ["articles"]}
-    raw, _ = provider.json(QUERY_SYSTEM, "ARTICLES:\n" + "\n".join(lines), schema, tag="queries-v1")
+    raw, _ = provider.json(QUERY_SYSTEM, "ARTICLES:\n" + "\n".join(lines), schema, tag=QUERY_TAG)
     valid = {a.id for a in articles}
     out = []
     for item in raw.get("articles", []):
@@ -194,6 +197,75 @@ def generate_queries(provider: Provider, articles: list, judgments: dict[str, di
         alt = (item.get("alternative") or "").strip().lower()
         if qs and alt and alt != qs[0]:
             out.append({"article_id": item["id"], "query": alt, "kind": "variant", "variant_of": qs[0]})
+    return out
+
+
+QUERY_FIELDS = ["use", "query", "source", "article_id", "kind", "variant_of"]
+
+
+def query_candidates(*, store, run_id: int, topic: dict, provider: Provider, serp, seeds: int = 0,
+                     log=print) -> list[dict]:
+    """Searches to review before an audit: the AI's proposals, plus what Google itself suggests
+    ("People also ask" and related searches) for them. Suggestions come from searches already in
+    the cache, or from the first `seeds` proposals searched now (those searches then count as
+    audited, so nothing is wasted)."""
+    articles = [a for a in store.articles(run_id) if a.id in set(topic["members"])]
+    proposed = generate_queries(provider, articles, store.judgments(run_id))
+    rows = [{"use": "x", **q, "source": "AI proposal"} for q in proposed]
+    seen = {r["query"] for r in rows}
+    searched = 0
+    for q in [r for r in rows if r["kind"] == "main"]:
+        res = serp.cached_result(q["query"])
+        if res is None and searched < seeds:
+            try:
+                res = serp.search(q["query"])
+                searched += 1
+                log(f"  searched '{q['query']}' for suggestions")
+            except Exception as e:                 # budget or API error: keep what we have
+                log(f"  stopped searching: {e}")
+                seeds = searched
+        if not res:
+            continue
+        for kind, items in (("People also ask", res.get("related_questions", [])),
+                            ("Related search", res.get("related_searches", []))):
+            for s in items:
+                s = s.strip().rstrip("?").lower() if kind == "Related search" else s.strip()
+                if s and s.lower() not in seen:
+                    seen.add(s.lower())
+                    rows.append({"use": "", "query": s, "source": f"Google: {kind} for '{q['query']}'",
+                                 "article_id": q["article_id"], "kind": "main", "variant_of": None})
+    return rows
+
+
+def write_query_sheet(rows: list[dict], path) -> None:
+    import csv
+    from pathlib import Path
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.DictWriter(f, fieldnames=QUERY_FIELDS, extrasaction="ignore", delimiter=";")
+        w.writeheader()
+        for r in rows:
+            w.writerow({k: (r.get(k) or "") for k in QUERY_FIELDS})
+
+
+def read_query_sheet(path) -> list[dict]:
+    """The reviewed list: only rows marked in the 'use' column are searched."""
+    import csv
+    with open(path, encoding="utf-8-sig") as f:
+        sample = f.read(2048); f.seek(0)
+        rows = list(csv.DictReader(f, delimiter=";" if sample.count(";") >= sample.count(",") else ","))
+    out = []
+    for r in rows:
+        if not (r.get("use") or "").strip() or not (r.get("query") or "").strip():
+            continue
+        out.append({"article_id": (r.get("article_id") or "").strip() or None,
+                    "query": r["query"].strip(),
+                    "kind": (r.get("kind") or "main").strip() or "main",
+                    "variant_of": (r.get("variant_of") or "").strip() or None})
+    kept = {q["query"] for q in out}
+    for q in out:                                  # a variant whose original was dropped stands alone
+        if q["variant_of"] and q["variant_of"] not in kept:
+            q["kind"], q["variant_of"] = "main", None
     return out
 
 
@@ -245,11 +317,13 @@ def _find_names(text: str, names: list[str]) -> list[str]:
 
 
 def audit_topic(*, store, run_id: int, topic: dict, provider: Provider, serp, brand: BrandProfile,
-                log=print) -> dict:
+                log=print, queries: list[dict] | None = None, refresh: bool = False) -> dict:
+    """`queries`: a reviewed list (see read_query_sheet). `refresh`: search again even when a
+    cached result exists, to get today's AI Overviews."""
     articles = [a for a in store.articles(run_id) if a.id in set(topic["members"])]
     judgments = store.judgments(run_id)
     saved = (store.get_audit(run_id, f"topic:{topic['id']}") or {}).get("queries")
-    queries = saved or generate_queries(provider, articles, judgments)
+    queries = queries or saved or generate_queries(provider, articles, judgments)
     log(f"{len(queries)} queries for {len(articles)} articles")
 
     results, errors = {}, []
@@ -257,7 +331,7 @@ def audit_topic(*, store, run_id: int, topic: dict, provider: Provider, serp, br
         if q["query"] in results:
             continue
         try:
-            results[q["query"]] = serp.search(q["query"])
+            results[q["query"]] = serp.search(q["query"], refresh=True) if refresh else serp.search(q["query"])
             r = results[q["query"]]
             log(f"  {q['query']}: AI Overview {'yes' if r['ai_overview']['present'] else 'no'}")
         except BudgetExceeded:
@@ -303,7 +377,7 @@ def audit_topic(*, store, run_id: int, topic: dict, provider: Provider, serp, br
         named = mentions_llm.get(str(i), [])
         per_query.append({
             "query": q,
-            "articles": sorted({x["article_id"] for x in queries if x["query"] == q}),
+            "articles": sorted({x["article_id"] for x in queries if x["query"] == q and x.get("article_id")}),
             "kind": next(x["kind"] for x in queries if x["query"] == q),
             "variant_of": next((x["variant_of"] for x in queries if x["query"] == q), None),
             "aio_present": aio["present"], "aio_loaded": aio["loaded"], "aio_text": aio["text"],

@@ -127,6 +127,7 @@ class SerpApi:
                          "domain": domain_of(o.get("link", "")), "source": o.get("source", ""),
                          "snippet": o.get("snippet", "")} for o in data.get("organic_results", [])[:10]],
             "related_questions": [x.get("question") for x in data.get("related_questions", []) if x.get("question")],
+            "related_searches": [x.get("query") for x in data.get("related_searches", []) if x.get("query")],
         }
         self.db.execute("INSERT OR REPLACE INTO serp_cache VALUES (?,?,?,?,?)",
                         (self._key(q), q, json.dumps({"gl": self.gl, "hl": self.hl}),

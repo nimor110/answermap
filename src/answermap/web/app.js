@@ -167,14 +167,14 @@
         meta: `${ids.size} articles affected`, link: ["Compare the pairs", "actions#fx-copied"]});
     }
     for (const a of topicAudits()) {
-      const s = a.summary;
+      const s = a.summary, r = rankVsCited(a);
       if (!s.with_ai_overview || s.brand_cited / s.with_ai_overview >= 0.5) continue;
-      const comps = Object.entries(s.competitors_cited).sort((x, y) => y[1] - x[1]);
       const missing = [...new Set(Object.values(a.coverage || {}).flatMap(c => c.subtopics.filter(x => x.status === "missing").map(x => x.subtopic)))].slice(0, 3);
       const nArts = Object.keys(a.coverage || {}).length;
+      const lead = r.leadAbsent ? `; ${r.leadAbsent[0]} is cited in ${r.leadAbsent[1]} of them` : "";
       out.push({pri: "high",
-        title: comps.length && comps[0][1] >= s.brand_cited ? `AI Overviews on ${a.topic.name} cite competitors more often than ${brand}` : `AI Overviews on ${a.topic.name} rarely cite ${brand}`,
-        text: `${s.brand_in_top10 ? `${brand} ranks in the top 10 for ${s.brand_in_top10} of the ${s.queries} searches, yet only` : "Only"} ${s.brand_cited} of the ${s.with_ai_overview} AI Overviews cite it${comps.length ? `, against ${list(comps.slice(0, 2).map(([k, n]) => `${n} for ${k}`))}` : ""}.${missing.length ? ` The answers cover points the articles leave out, such as ${list(missing.map(lower))}. Covering them gives the AI answers more reason to draw on ${brand}.` : ""}`,
+        title: r.followsRank ? `On ${a.topic.name}, AI Overviews cite ${brand} only where it ranks on page one` : `AI Overviews on ${a.topic.name} rarely cite ${brand}`,
+        text: `${brand} is cited in ${s.brand_cited} of the ${s.with_ai_overview} AI Overviews${r.followsRank && s.brand_cited ? `, each time in a search where it also ranks in the top 10` : ""}${r.rankedNotCited ? `, and ranks without being cited in ${r.rankedNotCited} more` : ""}. In the ${r.absent} searches where it is not in the top 10, it is not cited${lead}. Being cited goes with ranking here, so the opening is in the searches the blog does not reach yet.${missing.length ? ` The answers cover points the articles leave out, such as ${list(missing.map(lower))}.` : ""}`,
         meta: `${nArts ? nArts + " articles, " : ""}1 topic checked`, link: ["View the searches", "visibility#ai-t" + a.topic.id]});
     }
     const ns = noSources().length;
@@ -203,12 +203,24 @@
     return out.sort((x, y) => (x.pri === "high" ? 0 : 1) - (y.pri === "high" ? 0 : 1));
   }
 
+  // where the brand ranks vs where the AI answers cite it, search by search
+  function rankVsCited(a) {
+    const res = (a.results || []).filter(r => r.aio_present);
+    const cited = res.filter(r => r.brand_cited), absentR = res.filter(r => !r.brand_organic_position && !r.brand_cited);
+    const comp = {};
+    absentR.forEach(r => (r.competitors_cited || []).forEach(c => comp[c] = (comp[c] || 0) + 1));
+    const leadAbsent = Object.entries(comp).sort((x, y) => y[1] - x[1])[0] || null;
+    return {followsRank: cited.length > 0 && cited.every(r => r.brand_organic_position) && absentR.length > 0,
+            rankedNotCited: res.filter(r => r.brand_organic_position && !r.brand_cited).length,
+            absent: absentR.length, leadAbsent};
+  }
+
   function headline() {
     const brand = brandName(), m = S.data.map;
     const a = topicAudits().find(x => x.summary.with_ai_overview && x.summary.brand_cited / x.summary.with_ai_overview < 0.5);
     if (a && brand)
-      return a.summary.brand_in_top10 > a.summary.brand_cited
-        ? `${brand} ranks on Google, but Google's AI answers mostly cite other companies.`
+      return rankVsCited(a).followsRank
+        ? `Google's AI answers cite ${brand} where it already ranks, and leave it out where it does not.`
         : `Google's AI answers rarely cite ${brand}.`;
     if (m && (m.copied || []).length) return `The blog repeats itself: ${num(m.copied.length)} pairs of articles publish the same passages.`;
     const avg = avgAll();
@@ -325,11 +337,13 @@
     const a = topicAudits()[0], brand = brandName() || "the brand", fs = findings();
     const searches = topicAudits().reduce((x, t) => x + (t.summary.queries || 0), 0);
     const kpi = (v, small, label, goto, linkLabel, hot) => `<a href="#" class="kcard" data-goto="${goto}"><div class="v"${hot ? ` style="color:var(--hot)"` : ""}>${v}<small>${small}</small></div><div class="l">${label}</div><div class="go">${linkLabel}</div></a>`;
-    const cards = [kpi(avg ?? "n/a", avg != null ? "/100" : "", tip("Content score", "Share of the criteria the articles meet, weighted, averaged over all articles. See Method for the criteria and weights."), "content", "Content quality", false)];
+    // no overall score here: it depends on weights the reader may not share, so the cards show counts
+    const ns = noSources().length;
+    const cards = [];
     if (a) cards.push(kpi(a.summary.brand_cited, ` of ${a.summary.with_ai_overview}`, `AI Overviews citing ${esc(brand)}`, "visibility", "AI search visibility", a.summary.brand_cited / Math.max(1, a.summary.with_ai_overview) < 0.5));
-    if (m) cards.push(kpi(ts.filter(c => c.missing_pillar).length, ` of ${ts.length}`, "Topics without a pillar page", "topics", "Topics and links", false));
+    cards.push(kpi(ns, ` of ${N}`, "Articles without outside sources", "actions#fx-sources", "Action plan", ns / Math.max(1, N) >= 0.5));
     if (m) cards.push(kpi((m.copied || []).length, "", "Pairs of duplicated passages", "actions#fx-copied", "Action plan", (m.copied || []).length > 0));
-    else cards.push(kpi(noSources().length, ` of ${N}`, "Articles without outside sources", "actions#fx-sources", "Action plan", false));
+    if (m) cards.push(kpi(ts.filter(c => c.missing_pillar).length, ` of ${ts.length}`, tip("Topics without a pillar page", "Topics are groups of articles the tool finds by meaning; a pillar is a broad guide the others can link to. The grouping is the tool's reading, not the team's own plan."), "topics", "Topics and links", false));
     const shown = fs.slice(0, 4);
     $("#tab-overview").innerHTML = `
       ${pageHead(`Overview &middot; ${N} articles${ts.length ? `, ${ts.length} topics` : ""}${searches ? `, ${searches} Google searches` : ""}`, esc(headline()), esc(lede()))}
@@ -354,7 +368,7 @@
     // criteria measured on only part of the articles (e.g. AI Overview coverage) would skew the reading
     const byGood = rows.filter(x => x.d.n < N / 2).sort((a, b) => b.g - a.g);
     const strong = byGood.slice(0, 2), weak = byGood.slice(-2).reverse(), wmax = Math.max(...weak.map(x => x.g));
-    const reading = byGood.length >= 4 ? `Articles meet ${avg}% of the criteria on average. They are strongest on ${list(strong.map(x => lower(shortName(x.c))))}, and weakest on ${list(weak.map(x => lower(shortName(x.c))))}, ${wmax === 0 ? "which no article meets in full" : `which no more than ${wmax}% of the articles meet in full`}.` : "";
+    const reading = byGood.length >= 4 ? `The articles are strongest on ${list(strong.map(x => lower(shortName(x.c))))}, and weakest on ${list(weak.map(x => lower(shortName(x.c))))}, ${wmax === 0 ? "which no article meets in full" : `which no more than ${wmax}% of the articles meet in full`}.` : "";
     const count = key => { const o = {}; included().forEach(a => { const v = a.judgment && a.judgment[key]; if (v) o[v] = (o[v] || 0) + 1; }); return o; };
     const stages = count("stage"), intents = count("intent");
     const STAGE = [["awareness", "Awareness", "The reader is discovering a problem or a concept, for example \"What is an AMR?\""],

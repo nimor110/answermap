@@ -259,14 +259,16 @@ def check_internal_links(a: Article, c: Criterion, ctx: Context):
 
 def check_external_sources(a: Article, c: Criterion, ctx: Context):
     """Links that leave the brand's sites, not counting social networks, shares and competitors."""
-    ignore = set(c.params.get("ignore_domains", []))
+    raw = c.params.get("ignore_domains", [])
+    exact = {d[1:] for d in raw if d.startswith("=")}          # "=google.com": that domain only
+    ignore = {d for d in raw if not d.startswith("=")}
     own = set(ctx.own_domains) | ({domain_of(a.url)} if a.url else set())
     sources, competitors = {}, {}
     for l in a.links:
         if l.internal or not l.href.startswith(("http://", "https://")):
             continue
         d = domain_of(l.href)
-        if not d or _matches(d, own) or _matches(d, ignore):
+        if not d or d in exact or _matches(d, own) or _matches(d, ignore):
             continue
         comp = _matches(d, ctx.competitor_domains)
         if comp:
