@@ -293,7 +293,7 @@ def build_onepager(store: Store, run_id: int, *, brand: str, cfg: dict, earlier_
     n_search = audit and len([r for r in audit["results"] if r["query"] not in (drop_queries or {})]) or 0
     demo_line = ""
     if demo:
-        link = f'<a href="{esc(demo)}">{esc(demo.replace("https://", ""))}</a>'
+        link = f'<a href="{esc(demo)}">{esc(demo.replace("https://", "").split("?")[0])}</a>'
         demo_line = (f"Full interactive results: {link}" if brand.lower() == demo_case.lower()
                      else f"Example of a full interactive audit, on another company's blog: {link}")
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>{esc(brand)} blog: {count}</title>
