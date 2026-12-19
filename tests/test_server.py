@@ -44,6 +44,17 @@ def test_bundle_and_demo(tmp_path):
     out = build_demo(store, run_id, principles, tmp_path / "demo")
     assert (out / "index.html").exists()
     assert json.loads((out / "data.json").read_text(encoding="utf-8"))["run"]["id"] == run_id
+    assert not (out / "analytics.js").exists()          # no statistics unless asked for
+
+
+def test_demo_files_are_versioned_and_analytics_is_opt_in(tmp_path):
+    db, store, principles, run_id = make_store(tmp_path)
+    out = build_demo(store, run_id, principles, tmp_path / "demo", analytics="GTM-TEST1")
+    html = (out / "index.html").read_text(encoding="utf-8")
+    for name in ("app.css", "map.js", "app.js", "analytics.js"):
+        assert f'"{name}?v=' in html and f'"{name}"' not in html
+    assert 'data-id="GTM-TEST1"' in html
+    assert 'fetch("data.json?v=' in (out / "app.js").read_text(encoding="utf-8")
 
 
 def test_api_and_static_files(tmp_path):

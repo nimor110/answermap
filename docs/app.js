@@ -98,7 +98,7 @@
       if (last) await loadRun(last.id); else show("analyze");
       if (S.status.job && S.status.job.state === "running") show("analyze");
     } else {
-      S.data = await (await fetch("data.json")).json();
+      S.data = await (await fetch("data.json?v=aded42e7d3")).json();
       renderAll(); show("overview");
       $("#about-btn").hidden = false;
       $("#about-btn").addEventListener("click", openAbout);

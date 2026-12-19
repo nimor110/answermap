@@ -6,6 +6,7 @@ data.json when no server answers), see `build_demo`.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -319,4 +320,22 @@ def build_demo(store: Store, run_id: int, principles, out: Path, full_texts: boo
                         encoding="utf-8")
     else:
         (out / "analytics.js").unlink(missing_ok=True)
+    _version_assets(out)
     return out
+
+
+def _version_assets(out: Path) -> None:
+    """Add ?v=<content hash> to the demo's own files. Hosts such as GitHub Pages let browsers keep
+    files for a while: without this, a visitor can get the new page with the old styles."""
+    def tag(name: str) -> str:
+        return f"{name}?v={hashlib.sha1((out / name).read_bytes()).hexdigest()[:10]}"
+
+    app = out / "app.js"                       # first the data, since it changes app.js itself
+    app.write_text(app.read_text(encoding="utf-8").replace('fetch("data.json")', f'fetch("{tag("data.json")}")'),
+                   encoding="utf-8")
+    page = out / "index.html"
+    html = page.read_text(encoding="utf-8")
+    for name in ("app.css", "map.js", "app.js", "analytics.js"):
+        if (out / name).exists():
+            html = html.replace(f'"{name}"', f'"{tag(name)}"')
+    page.write_text(html, encoding="utf-8")
