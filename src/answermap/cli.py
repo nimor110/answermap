@@ -129,6 +129,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--run", type=int)
     p.add_argument("--out", default="demo")
     p.add_argument("--full-texts", action="store_true", help="Include full article texts (private use only)")
+    p.add_argument("--analytics", help="Google Tag Manager id (GTM-...): visit statistics, asked for with a consent banner")
 
     p = sub.add_parser("runs", help="List runs"); _common(p)
 
@@ -255,7 +256,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "ai-audit":
             audit = audit_topic(store=store, run_id=run_id, topic=topic, provider=provider, serp=serp, brand=brand,
                                 queries=reviewed, refresh=args.refresh)
-            check(store, run_id, principles)
+            check(store, run_id, principles, brand_path=args.brand)
             s = audit["summary"]
             print(f"Done: {s['queries']} queries, {s['with_ai_overview']} with AI Overview, brand cited in "
                   f"{s['brand_cited']}, brand in top 10 for {s['brand_in_top10']}. Searches used {serp.used}, cached {serp.cached}.")
@@ -264,7 +265,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Done. Searches used {serp.used}, cached {serp.cached}. Visibility competitors: {res['visibility_competitors']}")
     elif args.cmd == "build-demo":
         from .server import build_demo
-        print(f"Demo written to {build_demo(store, run_id, principles, Path(args.out), args.full_texts)}")
+        print(f"Demo written to {build_demo(store, run_id, principles, Path(args.out), args.full_texts, args.analytics)}")
     elif args.cmd == "validation-sheet":
         from .validation import make_sheet
         print(f"Wrote {make_sheet(store, run_id, principles, Path(args.out), args.n)}")

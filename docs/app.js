@@ -129,6 +129,7 @@
     document.querySelectorAll("[data-page]").forEach(b => b.classList.toggle("on", b.dataset.page === page));
     document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.id === "tab-" + page));
     if (page === "analyze") refreshSearches();
+    window.dispatchEvent(new CustomEvent("am:section", {detail: page}));
     window.scrollTo(0, 0);
   }
   function renderAll() { renderRunBox(); renderOverview(); renderContent(); renderTopics(); renderAI(); renderFixes(); renderMethod(); }

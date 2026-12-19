@@ -426,3 +426,15 @@ tr.grp:hover { background: none; }
 .drawer-head button.back { font-size: 14px; font-weight: 600; color: var(--ink); padding: 6px 12px; border: 1px solid #e1e1dc; border-radius: 99px; }
 .drawer-head button.back:hover { border-color: var(--ink); }
 .drawer-head button.back[hidden] + button, .drawer-head #drawer-close { margin-left: auto; }
+
+/* cookie choice, public demo only */
+.consent { position: fixed; left: 16px; bottom: 16px; z-index: 50; width: min(300px, calc(100vw - 32px)); padding: 16px 18px;
+  background: #fff; border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: 0 8px 30px rgba(22,24,29,.16); }
+.consent p { margin: 0 0 12px; font-size: 13.5px; line-height: 1.5; color: var(--body); }
+.consent div { display: flex; gap: 8px; }
+.consent button { flex: 1; padding: 9px 12px; border: 1px solid var(--ink); border-radius: 6px; background: #fff; color: var(--ink);
+  font: 600 13.5px var(--text); cursor: pointer; }
+.consent button:hover { background: var(--soft); }
+.nav .cookie-link { font-size: 12px; color: var(--muted); }
+body:has(#consent) .drawer { padding-bottom: 230px; }   /* the banner never hides the end of a panel */
+@media print { .consent { display: none; } }

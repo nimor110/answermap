@@ -294,8 +294,11 @@ def serve(db: str = "data/answermap.db", principles_path: str = "principles.yaml
         pass
 
 
-def build_demo(store: Store, run_id: int, principles, out: Path, full_texts: bool = False) -> Path:
+def build_demo(store: Store, run_id: int, principles, out: Path, full_texts: bool = False,
+               analytics: str | None = None) -> Path:
     """Static copy of the interface with one run's data: can be hosted anywhere.
+
+    `analytics`: a Google Tag Manager id (GTM-...); adds visit statistics behind a consent banner.
 
     The full article texts are left out by default: a public demo should show the
     overlapping passages, not republish other companies' articles."""
@@ -307,4 +310,13 @@ def build_demo(store: Store, run_id: int, principles, out: Path, full_texts: boo
         bundle["texts"] = {}
         bundle["public_demo"] = True
     (out / "data.json").write_text(json.dumps(bundle, ensure_ascii=False), encoding="utf-8")
+    if analytics:
+        if not re.fullmatch(r"GTM-[A-Z0-9]+", analytics):
+            raise ValueError(f"not a Tag Manager id: {analytics}")
+        page = out / "index.html"
+        html = page.read_text(encoding="utf-8")
+        page.write_text(html.replace("</body>", f'<script src="analytics.js" data-id="{analytics}"></script>\n</body>'),
+                        encoding="utf-8")
+    else:
+        (out / "analytics.js").unlink(missing_ok=True)
     return out

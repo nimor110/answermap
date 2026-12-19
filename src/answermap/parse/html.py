@@ -34,7 +34,11 @@ def _clean(text: str) -> str:
 
 def _is_noise(el: Tag) -> bool:
     attrs = " ".join([el.get("id") or "", " ".join(el.get("class") or [])])
-    return bool(attrs and NOISE_PATTERN.search(attrs))
+    if not (attrs and NOISE_PATTERN.search(attrs)):
+        return False
+    # some site builders tag the whole post with words like "author-jane-doe" or "category-social":
+    # a container holding hundreds of words of paragraphs is the article, not a widget
+    return _prose_words(el) < 300
 
 
 class _Walker:
@@ -214,6 +218,48 @@ def published_date(soup: BeautifulSoup) -> str | None:
     return None
 
 
+def _prose_words(el) -> int:
+    # paragraphs only: navigation and footers are made of list items and would skew the count
+    return sum(len(p.get_text(" ").split()) for p in el.find_all("p"))
+
+
+def _content_root(soup):
+    """The element that holds the article text.
+
+    Usually <main>, or the <article> inside it. Some site builders put only a small part of the
+    page in <main>, or use several <article> elements, so the choice is checked against where the
+    prose actually is: the candidate must hold at least half of the page's paragraph words."""
+    body = soup.body or soup
+    total = _prose_words(body)
+    main = soup.find("main")
+    cands = [main] if main else []
+    cands += soup.find_all("article")
+    cands = [c for c in cands if c is not None]
+    if main:
+        inner = main.find("article")
+        if inner and len(inner.get_text()) > 0.5 * len(main.get_text()):
+            cands.insert(0, inner)                    # a single <article> inside <main>: most precise
+    for c in cands:
+        if total == 0 or _prose_words(c) >= 0.5 * total:
+            return c
+    return body
+
+
+def _title(soup, blocks) -> str:
+    """The article's H1, checked against the page title: an H1 that shares no word with it is
+    usually an icon label or a site element ("Expand More Icon"), not the headline."""
+    page = _clean(soup.title.string) if soup.title and soup.title.string else ""
+    og = soup.find("meta", attrs={"property": "og:title"})
+    og = _clean(og["content"]) if og and og.get("content") else ""
+    ref = set(re.findall(r"\w{3,}", (page + " " + og).lower()))
+    cands = [b.text for b in blocks if b.kind == "heading" and b.level == 1]
+    cands += [_clean(h.get_text(" ")) for h in soup.find_all("h1")]
+    for c in cands:
+        if c and (not ref or set(re.findall(r"\w{3,}", c.lower())) & ref):
+            return c
+    return og or page or (cands[0] if cands else "")
+
+
 def parse_html(html: str, *, location: str, base_url: str | None = None,
                source: str = "web", lastmod: str | None = None) -> Article:
     soup = BeautifulSoup(html, "lxml")
@@ -225,23 +271,14 @@ def parse_html(html: str, *, location: str, base_url: str | None = None,
     desc = soup.find("meta", attrs={"name": "description"})
     schema_types, schema_faq = _schema(soup)
 
-    root = soup.find("main") or soup.find("article") or soup.body or soup
-    # prefer a single <article> inside <main> when present
-    inner = root.find("article") if root.name == "main" else None
-    if inner and len(inner.get_text()) > 0.5 * len(root.get_text()):
-        root = inner
+    root = _content_root(soup)
 
     walker = _Walker(url or base_url)
     walker.walk(root)
     walker._flush()
     walker.blocks = _drop_boilerplate_sections(walker.blocks)
 
-    title = ""
-    h1 = next((b for b in walker.blocks if b.kind == "heading" and b.level == 1), None)
-    if h1:
-        title = h1.text
-    elif soup.title and soup.title.string:
-        title = _clean(soup.title.string)
+    title = _title(soup, walker.blocks)
 
     article = Article(
         source=source, location=location, url=url, title=title,
